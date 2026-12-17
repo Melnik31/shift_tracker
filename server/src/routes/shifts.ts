@@ -40,13 +40,26 @@ function isBulkRowFilled(dataType: string, row: Record<string, unknown>): boolea
     case 'LINK':
       return typeof row.linkUrl === 'string' && row.linkUrl.trim() !== '';
     case 'STAFF':
-      return Array.isArray(row.staffEmployeeIds) && row.staffEmployeeIds.length > 0;
+      // A Staff row with only "Staff needed" set (no coaches picked yet) still
+      // creates the shift — that's exactly the "all spots open" case.
+      return (Array.isArray(row.staffEmployeeIds) && row.staffEmployeeIds.length > 0) || typeof row.staffNeeded === 'number';
     case 'FILE':
       return row.hasFile === true;
     default:
       return false;
   }
 }
+
+const MAX_STAFF_NEEDED = 50;
+
+// undefined = not sent (leave as is); null = toggle off; 1..50 = target headcount.
+function parseStaffNeeded(value: unknown): { ok: true; value: number | null | undefined } | { ok: false } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: null };
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_STAFF_NEEDED) return { ok: true, value };
+  return { ok: false };
+}
+const STAFF_NEEDED_ERROR = { error: `staffNeeded must be a whole number from 1 to ${MAX_STAFF_NEEDED}, or null` };
 
 function cellValueInclude() {
   return {
@@ -154,11 +167,22 @@ router.post('/bulk', async (req, res) => {
       continue;
     }
 
+    const staffNeeded = parseStaffNeeded(row.staffNeeded);
+    if (!staffNeeded.ok) {
+      skipped.push({ subRowId, reason: STAFF_NEEDED_ERROR.error });
+      continue;
+    }
+    if (typeof staffNeeded.value === 'number' && subRow.dataType !== 'STAFF') {
+      skipped.push({ subRowId, reason: 'staffNeeded only applies to Staff fields' });
+      continue;
+    }
+
     const shift = await prisma.shift.create({ data: { workspaceId, subRowId, date, startTime, endTime, sessionType: sessionType ?? null, blockId } });
     const cellValue = await prisma.cellValue.create({
       data: {
         shiftId: shift.id,
         subRowId,
+        ...(subRow.dataType === 'STAFF' && typeof staffNeeded.value === 'number' ? { staffNeeded: staffNeeded.value } : {}),
         ...(subRow.dataType === 'TEXT' ? { textValue: row.textValue } : {}),
         ...(subRow.dataType === 'BADGE' ? { badgeLabel: row.badgeLabel, badgeColor: row.badgeColor } : {}),
         ...(subRow.dataType === 'STATUS' ? { statusValue: row.statusValue } : {}),
@@ -247,10 +271,16 @@ router.patch('/cells/:id', async (req, res) => {
   if (statusValue !== undefined && statusValue !== null && !STATUS_VALUES.includes(statusValue)) {
     return res.status(400).json({ error: `statusValue must be one of ${STATUS_VALUES.join(', ')}` });
   }
+  const staffNeeded = parseStaffNeeded(req.body?.staffNeeded);
+  if (!staffNeeded.ok) return res.status(400).json(STAFF_NEEDED_ERROR);
+  if (typeof staffNeeded.value === 'number' && existing.subRow.dataType !== 'STAFF') {
+    return res.status(400).json({ error: 'staffNeeded only applies to Staff fields' });
+  }
 
   await prisma.cellValue.update({
     where: { id: existing.id },
     data: {
+      ...(staffNeeded.value !== undefined && existing.subRow.dataType === 'STAFF' ? { staffNeeded: staffNeeded.value } : {}),
       ...(textValue !== undefined ? { textValue } : {}),
       ...(badgeLabel !== undefined ? { badgeLabel } : {}),
       ...(badgeColor !== undefined ? { badgeColor } : {}),
@@ -265,7 +295,11 @@ router.patch('/cells/:id', async (req, res) => {
     // another campus (an Admin/CEO put them there on purpose) — otherwise a
     // Director saving the shift would silently un-assign them, since this
     // handler replaces the whole set.
-    const currentIds = (await prisma.cellStaffAssignment.findMany({ where: { cellValueId: existing.id }, select: { employeeId: true } })).map((a) => a.employeeId);
+    const currentAssignments = await prisma.cellStaffAssignment.findMany({ where: { cellValueId: existing.id }, select: { employeeId: true, selfAssigned: true } });
+    const currentIds = currentAssignments.map((a) => a.employeeId);
+    // Coaches who picked this spot themselves keep that flag across an admin
+    // re-save (this handler replaces the whole set), so they can still leave.
+    const selfAssignedIds = new Set(currentAssignments.filter((a) => a.selfAssigned).map((a) => a.employeeId));
     const validEmployees = await prisma.employee.findMany({
       where: {
         id: { in: staffEmployeeIds },
@@ -280,7 +314,7 @@ router.patch('/cells/:id', async (req, res) => {
     await prisma.cellStaffAssignment.deleteMany({ where: { cellValueId: existing.id } });
     for (const employeeId of staffEmployeeIds) {
       if (validIds.has(employeeId)) {
-        await prisma.cellStaffAssignment.create({ data: { cellValueId: existing.id, employeeId } });
+        await prisma.cellStaffAssignment.create({ data: { cellValueId: existing.id, employeeId, selfAssigned: selfAssignedIds.has(employeeId) } });
       }
     }
   }

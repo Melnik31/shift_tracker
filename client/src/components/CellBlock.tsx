@@ -93,7 +93,21 @@ function EmptyHint() {
 function StaffCell({ cellValue }: { cellValue: CellValue }) {
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
 
-  if (cellValue.staffAssignments.length === 0) return <EmptyHint />;
+  const needed = cellValue.staffNeeded ?? null;
+  const count = cellValue.staffAssignments.length;
+  // "Staff needed" is on: show how many are filled and flag open spots.
+  const neededPill =
+    needed === null ? null : count >= needed ? (
+      <span className="mb-0.5 inline-block rounded bg-emerald-100 px-1 text-[10px] font-medium text-emerald-800" title="All spots filled">
+        {count}/{needed}
+      </span>
+    ) : (
+      <span className="mb-0.5 inline-block rounded bg-amber-100 px-1 text-[10px] font-medium text-amber-800" title="Coaches can pick up the open spots">
+        {count}/{needed} · {needed - count} open
+      </span>
+    );
+
+  if (count === 0) return neededPill ?? <EmptyHint />;
 
   const names = cellValue.staffAssignments.map((a) => scheduleName(a.employee));
   const visible = names.length > 3 ? names.slice(0, 2) : names;
@@ -110,6 +124,7 @@ function StaffCell({ cellValue }: { cellValue: CellValue }) {
 
   return (
     <Fragment>
+      {neededPill}
       <ul className="text-xs leading-tight text-slate-700 w-full min-w-0">
         {visible.map((name, i) => (
           <li key={i} title={name} className="truncate">

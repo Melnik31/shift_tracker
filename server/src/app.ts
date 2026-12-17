@@ -9,6 +9,7 @@ import layoutRoutes from './routes/layout';
 import employeeRoutes from './routes/employees';
 import shiftRoutes from './routes/shifts';
 import myShiftsRoutes from './routes/myShifts';
+import myOpenShiftsRoutes from './routes/myOpenShifts';
 import analyticsRoutes from './routes/analytics';
 import payrollRoutes from './routes/payroll';
 import adminRoutes from './routes/admins';
@@ -88,6 +89,7 @@ export function createApp() {
   app.use('/api/employees', employeeRoutes);
   app.use('/api/shifts', shiftRoutes);
   app.use('/api/my/shifts', myShiftsRoutes);
+  app.use('/api/my/open-shifts', myOpenShiftsRoutes);
   app.use('/api/my/time-off', myTimeOffRoutes);
   app.use('/api/time-off', timeOffRoutes);
   app.use('/api/analytics', analyticsRoutes);

@@ -314,6 +314,10 @@ model CellValue {
   badgeColor  String?
   statusValue String?
   linkUrl     String?
+  // STAFF cells only: how many people this event needs. null = the "Staff
+  // needed" toggle is off. Open spots = staffNeeded minus assignments; coaches
+  // can pick them up themselves (routes/myOpenShifts.ts).
+  staffNeeded Int?
 
   shift Shift  @relation(fields: [shiftId], references: [id])
   subRow SubRow @relation(fields: [subRowId], references: [id])
@@ -345,6 +349,9 @@ model CellStaffAssignment {
   id          String @id @default(uuid())
   cellValueId String
   employeeId  String
+  // True when the coach picked this spot themselves from the open-shifts
+  // list; only those can be dropped by the coach (an admin can remove any).
+  selfAssigned Boolean @default(false)
 
   cellValue CellValue @relation(fields: [cellValueId], references: [id])
   employee  Employee  @relation(fields: [employeeId], references: [id])

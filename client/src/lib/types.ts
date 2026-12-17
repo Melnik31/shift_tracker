@@ -99,7 +99,10 @@ export interface CellValue {
   badgeColor?: string | null;
   statusValue?: StatusValue | null;
   linkUrl?: string | null;
-  staffAssignments: { id: string; employee: Employee }[];
+  // STAFF cells only: headcount the event needs; null/absent = "Staff needed" is off.
+  staffNeeded?: number | null;
+  // selfAssigned = the coach picked this spot themselves from their open-shifts list.
+  staffAssignments: { id: string; selfAssigned?: boolean; employee: Employee }[];
   fileUploads: FileUpload[];
 }
 
@@ -177,6 +180,9 @@ export interface EventSubRowInfo {
 
 export interface EmployeeDayShift {
   shiftId: string;
+  cellValueId: string;
+  // The coach picked this spot themselves and the shift hasn't started.
+  canLeave: boolean;
   date: string;
   startTime: string;
   endTime: string;
@@ -292,4 +298,21 @@ export interface PayrollPeriodReopen {
   reason: string;
   createdAt: string;
   createdByAdmin: { id: string; email: string };
+}
+
+// An open spot on a Staff field with "Staff needed" set, as listed for a coach
+// by GET /my/open-shifts.
+export interface OpenShift {
+  cellValueId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  sessionType: string | null;
+  sectionName: string;
+  locationName: string;
+  fieldLabel: string;
+  needed: number;
+  filled: number;
+  // The coach already works another shift at this time (picking is refused).
+  overlaps: boolean;
 }

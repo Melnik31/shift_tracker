@@ -1,5 +1,6 @@
 import { prisma } from '../db';
 import { computeDailyBreakdown, BreakEngineResult } from './breakEngine';
+import { hasStarted } from './time';
 
 // Everything else going on at the same location during a shift — the
 // badge/notes/link/status/other-staff rows an admin builds alongside the
@@ -23,6 +24,10 @@ export interface EventSubRowInfo {
 
 export interface EmployeeDayShift {
   shiftId: string;
+  cellValueId: string;
+  // True when this coach picked the spot themselves from the open-shifts list
+  // and the shift hasn't started — the only case where they may leave it.
+  canLeave: boolean;
   date: string;
   startTime: string;
   endTime: string;
@@ -131,6 +136,8 @@ export async function getEmployeeDaySummaries(
       const event = await getEventContext(shift.subRow.locationId, shift.date, shift.startTime, shift.endTime, shift.id);
       return {
         shiftId: shift.id,
+        cellValueId: a.cellValueId,
+        canLeave: a.selfAssigned && !hasStarted(shift.date, shift.startTime),
         date: shift.date,
         startTime: shift.startTime,
         endTime: shift.endTime,

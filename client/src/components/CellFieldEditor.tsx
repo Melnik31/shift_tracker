@@ -21,10 +21,16 @@ export interface CellFieldState {
   statusValue: StatusValue | '';
   linkUrl: string;
   staffIds: string[];
+  // Staff fields only: null = "Staff needed" is off, otherwise the headcount.
+  staffNeeded: number | null;
+  // Coaches who picked their own spot (shown with a "Picked up" tag).
+  selfAssignedIds: string[];
 }
 
+const MAX_STAFF_NEEDED = 50;
+
 export function emptyCellFieldState(): CellFieldState {
-  return { textValue: '', badgeLabel: '', badgeColor: BADGE_COLORS[0], statusValue: '', linkUrl: '', staffIds: [] };
+  return { textValue: '', badgeLabel: '', badgeColor: BADGE_COLORS[0], statusValue: '', linkUrl: '', staffIds: [], staffNeeded: null, selfAssignedIds: [] };
 }
 
 export function cellFieldStateFromValue(cv: CellValue): CellFieldState {
@@ -35,6 +41,8 @@ export function cellFieldStateFromValue(cv: CellValue): CellFieldState {
     statusValue: cv.statusValue ?? '',
     linkUrl: cv.linkUrl ?? '',
     staffIds: cv.staffAssignments.map((a) => a.employee.id),
+    staffNeeded: cv.staffNeeded ?? null,
+    selfAssignedIds: cv.staffAssignments.filter((a) => a.selfAssigned).map((a) => a.employee.id),
   };
 }
 
@@ -50,7 +58,8 @@ export function isCellFieldStateFilled(dataType: DataType, state: CellFieldState
     case 'LINK':
       return state.linkUrl.trim() !== '';
     case 'STAFF':
-      return state.staffIds.length > 0;
+      // "Staff needed" alone counts: a shift with every spot open is valid.
+      return state.staffIds.length > 0 || state.staffNeeded !== null;
     default:
       return false;
   }
@@ -69,7 +78,10 @@ export function cellFieldPayload(dataType: DataType, state: CellFieldState): Rec
     payload.linkUrl = state.linkUrl;
     payload.textValue = state.textValue; // reused as the link's display label (e.g. a drill name)
   }
-  if (dataType === 'STAFF') payload.staffEmployeeIds = state.staffIds;
+  if (dataType === 'STAFF') {
+    payload.staffEmployeeIds = state.staffIds;
+    payload.staffNeeded = state.staffNeeded; // null switches the toggle off
+  }
   return payload;
 }
 
@@ -311,6 +323,10 @@ export default function CellFieldEditor({
       const [showAll, setShowAll] = useState(false);
       // eslint-disable-next-line react-hooks/rules-of-hooks -- same reasoning as above.
       const confirm = useConfirm();
+      // Text of the headcount box, so it can be cleared and retyped freely.
+      // eslint-disable-next-line react-hooks/rules-of-hooks -- same reasoning as above.
+      const [neededText, setNeededText] = useState(state.staffNeeded === null ? '' : String(state.staffNeeded));
+      const filled = state.staffIds.length;
       const byRole = (list: Employee[]) =>
         // Coaches already ticked stay listed even without the role, so an existing assignment can still be seen and removed.
         subRowLabel ? list.filter((e) => state.staffIds.includes(e.id) || employeeVisibleOnStaffField(e.roles, subRowLabel)) : list;
@@ -385,6 +401,9 @@ export default function CellFieldEditor({
                     </span>
                   )}
                   {off && <span className="rounded bg-slate-100 text-slate-500 px-1.5 py-0.5 text-[10px] font-medium">Time off</span>}
+                  {checked && state.selfAssignedIds.includes(emp.id) && (
+                    <span title="Picked this spot themselves" className="rounded bg-sky-100 text-sky-800 px-1.5 py-0.5 text-[10px] font-medium">Picked up</span>
+                  )}
                 </label>
               );
             })}
@@ -396,6 +415,45 @@ export default function CellFieldEditor({
                     ? `No coaches have the role "${subRowLabel}". Add that role to a coach in Manage Team.`
                     : 'No employees to show.'}
               </p>
+            )}
+          </div>
+          <div className="mt-2 border-t border-slate-200 pt-2">
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              <input
+                type="checkbox"
+                checked={state.staffNeeded !== null}
+                onChange={(e) => {
+                  const next = e.target.checked ? Math.max(1, filled) : null;
+                  setNeededText(next === null ? '' : String(next));
+                  onChange({ ...state, staffNeeded: next });
+                }}
+              />
+              Staff needed
+            </label>
+            {state.staffNeeded !== null && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 pl-6 text-sm text-slate-600">
+                <span className="flex items-center gap-1.5">
+                  How many people?
+                  <input
+                    type="number"
+                    min={1}
+                    max={MAX_STAFF_NEEDED}
+                    value={neededText}
+                    onChange={(e) => {
+                      setNeededText(e.target.value);
+                      const n = Number(e.target.value);
+                      if (Number.isInteger(n) && n >= 1 && n <= MAX_STAFF_NEEDED) onChange({ ...state, staffNeeded: n });
+                    }}
+                    onBlur={() => setNeededText(String(state.staffNeeded))}
+                    className="w-16 rounded-md border border-slate-300 px-2 py-1 text-sm"
+                  />
+                </span>
+                <span className={filled >= state.staffNeeded ? 'text-emerald-700' : 'text-amber-700'}>
+                  {filled >= state.staffNeeded
+                    ? `${filled} of ${state.staffNeeded} filled · fully staffed`
+                    : `${filled} of ${state.staffNeeded} filled · ${state.staffNeeded - filled} open for coaches to pick up`}
+                </span>
+              </div>
             )}
           </div>
           {selectedOutsiders.length > 0 && (
